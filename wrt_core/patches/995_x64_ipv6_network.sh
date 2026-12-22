@@ -5,6 +5,7 @@
 #       与 config_generate 之后，覆盖 odhcpd 默认在 LAN 上启用的 server 模式）。
 #
 # 要求：
+#   - WAN（IPv4）高级设置：网关跃点为 1，委派 IPv6 前缀不勾选；
 #   - WAN6 高级设置：IPv6 源路由、委派 IPv6 前缀不勾选，IPv6 前缀分配长度=已禁用；
 #     DHCP 服务器 IPv6 设置：指定主接口打勾，RA / DHCPv6 / NDP 均中继，学习路由打勾。
 #   - LAN 高级设置：委派 IPv6 前缀不勾选，IPv6 前缀分配长度=已禁用；
@@ -15,6 +16,11 @@ has_network_iface() {
 }
 
 # --- 接口高级设置 ---
+if has_network_iface wan; then
+    uci -q set network.wan.metric='1'
+    uci -q set network.wan.delegate='0'
+fi
+
 if has_network_iface wan6; then
     uci -q set network.wan6.sourcefilter='0'
     uci -q set network.wan6.delegate='0'

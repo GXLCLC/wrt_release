@@ -88,9 +88,9 @@ update_smartdns() {
     install -Dm644 "$BASE_PATH/patches/100-smartdns-optimize.patch" "$SMARTDNS_DIR/patches/100-smartdns-optimize.patch"
     sed -i '/define Build\/Compile\/smartdns-ui/,/endef/s/CC=\$(TARGET_CC)/CC="\$(TARGET_CC_NOCACHE)"/' "$SMARTDNS_DIR/Makefile"
 
-    # 2026-12-22：用户已要求重新加入 luci-app-smartdns（LuCI 页面），继续同步 pymumu 最新版；
-    # smartdns 核心仍由 compile_base.config 的 CONFIG_PACKAGE_smartdns=y 提供，
-    # 993_default_settings.sh 固化端口 6053 / auto_set_dnsmasq=0 / enabled=1 / 内置 ui=0。
+    # 2026-12-22：用户已要求重新加入 luci-app-smartdns（LuCI 页面）及 smartdns-ui 内置 Web 界面，
+    # 继续同步 pymumu 最新版；smartdns 核心与 smartdns-ui 均由 compile_base.config 选中，
+    # 993_default_settings.sh 固化端口 6053 / auto_set_dnsmasq=0 / enabled=0 / 内置 ui=1。
     echo "正在更新 luci-app-smartdns..."
     rm -rf "$LUCI_APP_SMARTDNS_DIR"
     if ! git_retry clone --depth=1 "$LUCI_APP_SMARTDNS_REPO" "$LUCI_APP_SMARTDNS_DIR"; then

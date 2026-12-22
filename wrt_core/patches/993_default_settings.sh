@@ -7,20 +7,20 @@
 # 一、SmartDNS（用户要求所有设备一致，未做要求的项保持原预设）
 # 字段依据：pymumu/smartdns 的 UCI 定义（smartdns 段的 port / auto_set_dnsmasq / ui；
 #           server 段的 name / ip / type）与 pymumu/smartdns 的 /etc/config/smartdns。
-# 2026-12-22：按用户最新要求重新加入 luci-app-smartdns（LuCI 管理页面）；smartdns 核心
-#           默认启用，内置 smartdns-ui WebUI（ui=1 时加载 smartdns_ui.so）保持关闭。
+# 2026-12-22：按用户最新要求重新加入 luci-app-smartdns（LuCI 管理页面）并加入内置
+#           smartdns-ui WebUI（ui=1）；smartdns 核心默认不启用，由用户自行在页面决定启用。
 #
 # 二、Argon 在线壁纸来源（仅 X86_64 为 bing，其余为 none 内建壁纸）
 # 取值依据：kenzok8/small-package 的 luci-theme-argon uci-defaults/30_luci-theme-argon
 #           迁移逻辑 uci set 'argon.@global[0].online_wallpaper=bing'。
 
-# --- SmartDNS：默认启用核心服务，本地端口 6053，不勾选自动设置 Dnsmasq，关闭内置 WebUI 插件 ---
+# --- SmartDNS：默认不启用核心服务（由用户自行决定），本地端口 6053，不勾选自动设置 Dnsmasq，启用内置 WebUI 插件 ---
 if [ -f /etc/config/smartdns ]; then
     uci -q get 'smartdns.@smartdns[0]' >/dev/null || uci -q add smartdns smartdns >/dev/null
-    uci -q set 'smartdns.@smartdns[0].enabled=1'
+    uci -q set 'smartdns.@smartdns[0].enabled=0'
     uci -q set 'smartdns.@smartdns[0].port=6053'
     uci -q set 'smartdns.@smartdns[0].auto_set_dnsmasq=0'
-    uci -q set 'smartdns.@smartdns[0].ui=0'
+    uci -q set 'smartdns.@smartdns[0].ui=1'
 
     # 清空原有上游服务器段，再按用户给出的 6 个 UDP 服务器重建。
     while uci -q get 'smartdns.@server[0]' >/dev/null; do
