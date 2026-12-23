@@ -1,0 +1,242 @@
+name: Release X64
+run-name: Release - x64_immwrt
+
+# 2026-12-23：x64_immwrt 专用发布工作流。
+# 仅构建 x64_immwrt，额外提供 LAN IP 与 Overlay 根分区大小选项；
+# 其它设备继续使用 release_wrt.yml，不受本工作流影响。
+
+on:
+  workflow_dispatch:
+    inputs:
+      add_fragments:
+        required: false
+        description: Add config fragments, comma separated
+        default: ""
+      remove_fragments:
+        required: false
+        description: Remove default config fragments, comma separated
+        default: ""
+      lan_ip:
+        required: false
+        description: "LAN IP (empty uses device default from x64_immwrt.ini)"
+        type: string
+        default: ""
+      overlay_size:
+        required: false
+        description: "Overlay root partition size"
+        type: choice
+        default: "1G"
+        options:
+          - "1G"
+          - "2G"
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/.ghcup || true
+          sudo rm -rf /usr/share/swift || true
+          sudo rm -rf "${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" || true
+          docker system prune -af || true
+          sudo -E apt-get autoremove --purge -y || true
+          sudo -E apt-get clean || true
+          df -hT
+
+      - name: Build System Setup
+        run: |
+          sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+          sudo -E apt -yqq install dos2unix
+          sudo -E apt -yqq install libfuse-dev
+          sudo -E apt -yqq autoremove --purge
+          sudo -E apt -yqq autoclean
+          sudo -E apt -yqq clean
+          sudo -E systemctl daemon-reload
+
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+
+      - name: Set Build Date and Timezone
+        env:
+          RAW_ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
+          RAW_REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+          RAW_LAN_IP: ${{ inputs.lan_ip }}
+        run: |
+          sudo -E timedatectl set-timezone "Asia/Shanghai"
+          export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
+          echo "BUILD_DATE=$BUILD_DATE" >> $GITHUB_ENV
+          sanitize_cache_key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
+          echo "ADD_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_ADD_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          echo "REMOVE_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_REMOVE_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./wrt_core/compilecfg/x64_immwrt.ini")
+          echo "BUILD_SRC=$BUILD_SRC" >> $GITHUB_ENV
+          # LAN IP：填写时使用自定义值（校验 IPv4 格式），留空时沿用设备 ini 的 LAN_ADDR。
+          if [ -n "$RAW_LAN_IP" ]; then
+            if ! printf '%s\n' "$RAW_LAN_IP" | awk -F. 'NF != 4 { exit 1 } { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i < 0 || $i > 255) exit 1 }'; then
+              echo "错误：LAN IP 格式无效：$RAW_LAN_IP" >&2
+              exit 1
+            fi
+            LAN_ADDR_VALUE="$RAW_LAN_IP"
+          else
+            LAN_ADDR_VALUE=$(awk -F"=" '$1 == "LAN_ADDR" {print $2}' "./wrt_core/compilecfg/x64_immwrt.ini")
+            LAN_ADDR_VALUE="${LAN_ADDR_VALUE:-192.168.1.1}"
+          fi
+          echo "LAN_ADDR=$LAN_ADDR_VALUE" >> $GITHUB_ENV
+
+      - name: Pre Clone
+        run: ./wrt_core/pre_clone_action.sh x64_immwrt
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ./action_build/.ccache
+            ./action_build/staging_dir
+          key: ${{ matrix.os }}-x64_immwrt-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-${{ env.BUILD_DATE }}
+          restore-keys: |
+            ${{ matrix.os }}-x64_immwrt-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-
+            ${{ matrix.os }}-x64_immwrt-${{ hashFiles('**/repo_flag') }}-
+
+      - name: Refresh the cache
+        run: |
+          if [ -d "./action_build/staging_dir" ]; then
+            find "./action_build/staging_dir" -type d -name "stamp" -not -path "*target*" | while read -r dir; do
+                find "$dir" -type f -exec touch {} +
+            done
+          fi
+
+      - name: Machine Information (Pre-build)
+        run: |
+          echo "=============== Pre-build Snapshot ==============="
+          echo "Time: $(date '+%F %T %Z')"
+          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
+          echo "Kernel: $(uname -r)"
+          echo "Uptime: $(uptime -p)"
+          echo "=================================================="
+          echo "[CPU]"
+          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
+          echo "=================================================="
+          echo "[Memory]"
+          free -h
+          echo "=================================================="
+          echo "[Disk]"
+          df -hT
+          echo "--------------------------------------------------"
+          df -hi
+          echo "=================================================="
+          echo "[Workspace]"
+          echo "GITHUB_WORKSPACE=${GITHUB_WORKSPACE}"
+          du -sh "${GITHUB_WORKSPACE}" 2>/dev/null || true
+          du -sh ./action_build/.ccache 2>/dev/null || true
+          du -sh ./action_build/staging_dir 2>/dev/null || true
+          du -sh ./firmware 2>/dev/null || true
+          echo "=================================================="
+
+      - name: Build Firmware
+        env:
+          ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
+          REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+          X64_OVERLAY_SIZE: ${{ inputs.overlay_size }}
+        run: ./build.sh x64_immwrt
+
+      - name: Get Kernel Verion
+        run: |
+          # 获取内核版本
+          echo "KVER=$(grep -oP "^kernel.*" ./firmware/*.manifest | grep -oP "[4-6]\.[0-9]{1,3}\.[0-9]{1,3}")" >> $GITHUB_ENV
+
+      - name: Delete Old Cache
+        run: |
+          # 获取缓存列表并删除
+          gh cache list --key ${{ matrix.os }}-x64_immwrt-${{ hashFiles('**/repo_flag') }}- --json key --jq '.[] | .key' | while read -r key; do
+            gh cache delete "$key"
+          done
+          # 输出缓存状态
+          echo "========cache status========"
+          echo "ccache: $(du -sh ./action_build/.ccache | cut -f 1)"
+          echo "staging: $(du -sh ./action_build/staging_dir | cut -f 1)"
+
+      - name: Machine Information (Post-build)
+        run: |
+          echo "=============== Post-build Snapshot ==============="
+          echo "Time: $(date '+%F %T %Z')"
+          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
+          echo "Uptime: $(uptime -p)"
+          echo "===================================================="
+          echo "[CPU]"
+          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
+          echo "===================================================="
+          echo "[Memory]"
+          free -h
+          echo "===================================================="
+          echo "[Disk]"
+          df -hT
+          echo "----------------------------------------------------"
+          df -hi
+          echo "===================================================="
+          echo "[Build Outputs]"
+          du -sh ./action_build/.ccache 2>/dev/null || true
+          du -sh ./action_build/staging_dir 2>/dev/null || true
+          du -sh ./firmware 2>/dev/null || true
+          echo "Firmware file count: $(ls -1 ./firmware 2>/dev/null | wc -l)"
+          echo "===================================================="
+
+      - name: Package Kmods
+        run: |
+          if [ ! -d "./action_build/bin" ]; then
+            echo "kmod source directory not found: ./action_build/bin" >&2
+            exit 1
+          fi
+
+          KMOD_LIST=$(mktemp)
+          trap 'rm -f "$KMOD_LIST"' EXIT
+
+          (
+            cd ./action_build/bin
+            find . -type f \( -name "kmod*.ipk" -o -name "kmod*.apk" \) -print | sort > "$KMOD_LIST"
+          )
+
+          if [ ! -s "$KMOD_LIST" ]; then
+            echo "No kmod packages found under ./action_build/bin" >&2
+            exit 1
+          fi
+
+          kmod_count=$(wc -l < "$KMOD_LIST" | tr -d '[:space:]')
+          archive_name="kmods_x64_immwrt_${KVER:-unknown-kernel}_${BUILD_DATE}.tar.gz"
+          tar -C ./action_build/bin -czf "$archive_name" -T "$KMOD_LIST"
+
+          echo "KMOD_ARCHIVE=$archive_name" >> "$GITHUB_ENV"
+          echo "Packaged $kmod_count kmod packages into $archive_name"
+
+      - name: Prepare Release Body
+        run: |
+          echo "云编译发布" > release_body.txt
+          echo "源码：${{ env.BUILD_SRC }}" >> release_body.txt
+          echo "Kernel: ${{ env.KVER }}" >> release_body.txt
+          echo "WIFI密码: 12345678" >> release_body.txt
+          # LAN 地址与 Overlay 大小取自本工作流输入（见 Set Build Date and Timezone 步骤），与固件实际配置保持一致。
+          echo "LAN地址: ${LAN_ADDR}" >> release_body.txt
+          echo "Overlay根分区: ${{ inputs.overlay_size }}" >> release_body.txt
+          echo "KMOD归档: ${KMOD_ARCHIVE}" >> release_body.txt
+          echo "插件：" >> release_body.txt
+          echo "$(grep -oP "luci-app(-[a-zA-Z0-9]{1,}){1,}" ./firmware/*.manifest | awk -F':' '{print $NF}')"  >> release_body.txt
+
+      - name: Release Firmware
+        uses: softprops/action-gh-release@v3.0.1
+        with:
+          tag_name: ${{ env.BUILD_DATE }}_x64_immwrt
+          files: |
+            ./firmware/*.*
+            ./kmods_*.tar.gz
+          fail_on_unmatched_files: true
+          body_path: ./release_body.txt
