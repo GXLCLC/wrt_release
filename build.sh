@@ -399,6 +399,20 @@ apply_config() {
         cat "$CONFIG_FRAGMENT_DIR/$fragment.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
     done
 
+    # 2026-12-23：X64 支持按工作流输入覆盖 overlay 根分区大小（1G=1024MB、2G=2048MB）。
+    if [[ $Dev == x64_immwrt && -n ${X64_OVERLAY_SIZE:-} ]]; then
+        local overlay_partsize
+        case "$X64_OVERLAY_SIZE" in
+            1G) overlay_partsize=1024 ;;
+            2G) overlay_partsize=2048 ;;
+            *)
+                echo "Error: invalid X64_OVERLAY_SIZE '$X64_OVERLAY_SIZE' (expected 1G or 2G)." >&2
+                exit 1
+                ;;
+        esac
+        sed -i '/^CONFIG_TARGET_ROOTFS_PARTSIZE=/d' "$BASE_PATH/../$BUILD_DIR/.config"
+        echo "CONFIG_TARGET_ROOTFS_PARTSIZE=$overlay_partsize" >> "$BASE_PATH/../$BUILD_DIR/.config"
+    fi
 }
 
 # 读取设备元信息，确定上游源码和构建目录。
@@ -423,7 +437,11 @@ fi
 
 # 2026-11-07：设备级 LAN 地址覆盖。仅当设备 ini 显式声明 LAN_ADDR 时导出，
 # 使 update.sh / update_default_lan_addr 只对该设备生效，其它型号仍用全局默认值。
-DEVICE_LAN_ADDR=$(read_ini_by_key "LAN_ADDR")
+# 2026-12-23：工作流传入的环境变量 LAN_ADDR（x64 lan_ip 输入）优先于 ini 默认值。
+DEVICE_LAN_ADDR="${LAN_ADDR:-}"
+if [[ -z $DEVICE_LAN_ADDR ]]; then
+    DEVICE_LAN_ADDR=$(read_ini_by_key "LAN_ADDR")
+fi
 if [[ -n $DEVICE_LAN_ADDR ]]; then
     export LAN_ADDR="$DEVICE_LAN_ADDR"
 fi

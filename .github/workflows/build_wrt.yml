@@ -37,6 +37,19 @@ on:
         required: false
         description: Remove default config fragments, comma separated
         default: ""
+      lan_ip:
+        required: false
+        description: "LAN IP for x64_immwrt (empty uses device default)"
+        type: string
+        default: ""
+      overlay_size:
+        required: false
+        description: "Overlay root partition size for x64_immwrt"
+        type: choice
+        default: "1G"
+        options:
+          - "1G"
+          - "2G"
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,6 +92,8 @@ jobs:
         env:
           RAW_ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
           RAW_REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+          RAW_LAN_IP: ${{ inputs.lan_ip }}
+          MODEL: ${{ inputs.model }}
         run: |
           sudo -E timedatectl set-timezone "Asia/Shanghai"
           export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
@@ -86,6 +101,18 @@ jobs:
           sanitize_cache_key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
           echo "ADD_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_ADD_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
           echo "REMOVE_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_REMOVE_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          # 2026-12-23：x64_immwrt 支持手动填写 LAN IP；留空时沿用设备 ini 的默认值。
+          if [ "$MODEL" = "x64_immwrt" ] && [ -n "$RAW_LAN_IP" ]; then
+            if ! printf '%s\n' "$RAW_LAN_IP" | awk -F. 'NF != 4 { exit 1 } { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i < 0 || $i > 255) exit 1 }'; then
+              echo "错误：LAN IP 格式无效：$RAW_LAN_IP" >&2
+              exit 1
+            fi
+            LAN_ADDR_VALUE="$RAW_LAN_IP"
+          else
+            DEVICE_LAN_ADDR=$(awk -F"=" '$1 == "LAN_ADDR" {print $2}' "./wrt_core/compilecfg/${MODEL}.ini")
+            LAN_ADDR_VALUE="${DEVICE_LAN_ADDR:-192.168.1.1}"
+          fi
+          echo "LAN_ADDR=$LAN_ADDR_VALUE" >> $GITHUB_ENV
 
       - name: Pre Clone
         run: ./wrt_core/pre_clone_action.sh ${{ inputs.model }}
@@ -140,6 +167,7 @@ jobs:
         env:
           ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
           REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+          X64_OVERLAY_SIZE: ${{ inputs.overlay_size }}
         run: ./build.sh ${{ inputs.model }}
 
       - name: Delete Old Cache
