@@ -11,7 +11,7 @@
 #           smartdns-ui WebUI（ui=1）；smartdns 核心默认不启用，由用户自行在页面决定启用。
 #
 # 二、Argon 在线壁纸来源（仅 X86_64 为 bing，其余为 none 内建壁纸）
-# 取值依据：kenzok8/small-package 的 luci-theme-argon uci-defaults/30_luci-theme-argon
+# 取值依据：上游 jerrykuku/luci-theme-argon（3.2.3）的 uci-defaults/30_luci-theme-argon
 #           迁移逻辑 uci set 'argon.@global[0].online_wallpaper=bing'。
 
 # --- SmartDNS：默认不启用核心服务（由用户自行决定），本地端口 6053，不勾选自动设置 Dnsmasq，启用内置 WebUI 插件 ---

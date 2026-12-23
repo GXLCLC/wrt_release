@@ -190,9 +190,10 @@ install_custom_feed() {
     # https://github.com/kenzok8/small-package.git 顶层已包含 ddnsto 与 luci-app-ddnsto，
     # 因此复用现有 small-package 源稀疏同步，不额外注册新的 feed。
     # luci-app-ddnsto 的 LUCI_DEPENDS 为 +ddnsto +block-mount，两个包需一并同步。
-    # 2026-11-07：默认主题改为 Argon。已核实 https://github.com/kenzok8/small-package.git
-    # 顶层含 luci-theme-argon 目录（Makefile 中 LUCI_TITLE:=Argon Theme），
-    # 因此复用现有 small-package 源稀疏同步，不额外注册 feed。
+    # 2026-11-07：默认主题改为 Argon。
+    # 2026-12-23：kenzok8/small-package 的 luci-theme-argon 版本滞后（2.4.3），
+    # 改为从上游单包仓库 https://github.com/jerrykuku/luci-theme-argon.git 直接同步
+    # 并固定到标签 v3.2.3（PKG_VERSION:=3.2.3），不再列入 small-package 稀疏同步。
     # 2026-11-09：X86_64 新增微信推送 luci-app-wechatpush。
     # 已核实仓库在用的 https://github.com/kenzok8/small-package.git 顶层
     # 已有该包目录（Makefile 中 PKG_NAME:=luci-app-wechatpush），其 LUCI_DEPENDS 为
@@ -208,7 +209,7 @@ install_custom_feed() {
         oaf open-app-filter luci-app-oaf easytier luci-app-easytier \
         msd_lite luci-app-msd_lite cups luci-app-cupsd \
         ddnsto luci-app-ddnsto \
-        luci-theme-argon luci-app-wechatpush
+        luci-app-wechatpush
     )
     # 2026-11-07：DDNSTO 两个目录加入安装后路径校验，确保稀疏同步生效后再继续编译。
     local required_feed_dirs=(
@@ -271,6 +272,25 @@ install_custom_feed() {
     if ! sync_repo_root_package_to_feed_dir "https://github.com/adminchenyu/eMMC-Health.git" "main" "$custom_feed_dir" "adminchenyu/eMMC-Health" "luci-app-emmc-health"; then
         rm -rf "$custom_feed_dir"
         return 1
+    fi
+
+    # 2026-12-23：Argon 主题同步上游最新版 3.2.3。上游仓库根目录即 OpenWrt 软件包
+    # （含 Makefile），适合 sync_repo_root_package_to_feed_dir；固定到标签 v3.2.3，
+    # 后续升级时同步更新此标签即可。
+    if ! sync_repo_root_package_to_feed_dir "https://github.com/jerrykuku/luci-theme-argon.git" "v3.2.3" "$custom_feed_dir" "jerrykuku/luci-theme-argon" "luci-theme-argon"; then
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+
+    # 2026-12-23：上游 3.2.3 起主题内置 compat/luci-app-argon-config 兼容包，
+    # 与本仓库单独同步的 luci-app-argon-config 同名，会导致 feed 中出现重复包名；
+    # 这里移除主题内的嵌套副本，继续使用单独同步的 luci-app-argon-config。
+    if [ -d "$custom_feed_dir/luci-theme-argon/compat" ]; then
+        if ! rm -rf "$custom_feed_dir/luci-theme-argon/compat"; then
+            rm -rf "$custom_feed_dir"
+            return 1
+        fi
+        echo "已移除 luci-theme-argon 内嵌的 compat 兼容包目录，避免与 luci-app-argon-config 重名。"
     fi
 
     # 2026-11-07：添加 Argon 主题配置插件 luci-app-argon-config。
