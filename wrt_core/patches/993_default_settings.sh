@@ -13,6 +13,12 @@
 # 二、Argon 在线壁纸来源（仅 X86_64 为 bing，其余为 none 内建壁纸）
 # 取值依据：上游 jerrykuku/luci-theme-argon（3.2.3）的 uci-defaults/30_luci-theme-argon
 #           迁移逻辑 uci set 'argon.@global[0].online_wallpaper=bing'。
+#
+# 三、LAN DHCPv4 显式下发 DNS = 当前 LAN IP（option 6）
+# 2026-12-23：dnsmasq 默认在未配置 option 6 时会下发自身地址，但旧租约 / 部分客户端
+#           可能出现 IPv4 DNS 为空而绕过 AdGuardHome；这里始终显式写入
+#           dhcp.lan.dhcp_option="6,$LAN_IP"，取值来自 network.lan.ipaddr，支持自定义
+#           lan_ip（如 192.168.10.1），已存在 6, 项时不重复添加，保证幂等。
 
 # --- SmartDNS：默认不启用核心服务（由用户自行决定），本地端口 6053，不勾选自动设置 Dnsmasq，启用内置 WebUI 插件 ---
 if [ -f /etc/config/smartdns ]; then
@@ -50,6 +56,26 @@ if [ -f /etc/config/argon ]; then
     uci -q get 'argon.@global[0]' >/dev/null || uci -q add argon global >/dev/null
     uci -q set 'argon.@global[0].online_wallpaper=@ARGON_ONLINE_WALLPAPER@'
     uci -q commit argon
+fi
+
+# --- LAN DHCPv4 显式下发 DNS = 当前 LAN IP ---
+if [ -f /etc/config/dhcp ] && uci -q get dhcp.lan >/dev/null 2>&1; then
+    LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)"
+    if [ -n "$LAN_IP" ]; then
+        DHCP_OPTS="$(uci -q get dhcp.lan.dhcp_option 2>/dev/null | tr ' ' '\n')"
+        # 每项前补换行后匹配行首的 "6,"，避免 16, 之类误判；重复执行不重复添加。
+        case "
+$DHCP_OPTS
+" in
+            *"
+6,"*)
+                ;;
+            *)
+                uci -q add_list "dhcp.lan.dhcp_option=6,$LAN_IP"
+                uci -q commit dhcp
+                ;;
+        esac
+    fi
 fi
 
 exit 0
