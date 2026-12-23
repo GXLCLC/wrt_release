@@ -543,7 +543,9 @@ start_service() {
 
 	if [ ! -f "$binpath" ]; then
 		_do_redirect 0
-		/usr/share/AdGuardHome/update_core.sh >/tmp/AdGuardHome_update.log 2>&1 &
+		# 2026-12-23：关闭从 procd_lock 继承的 fd 1000，避免后台更新进程长期持有
+		# /var/lock/procd_AdGuardHome.lock，导致 status 等后续调用阻塞。
+		/usr/share/AdGuardHome/update_core.sh >/tmp/AdGuardHome_update.log 2>&1 1000>&- &
 		exit 0
 	fi
 
@@ -610,11 +612,14 @@ start_service() {
 
 	echo "AdGuardHome service enabled (switch=$enabled)"
 
+	# 2026-12-23：后台子 shell 必须关闭 fd 1000（procd_lock 持有的
+	# /var/lock/procd_AdGuardHome.lock），否则它会在 sleep 10 期间一直持有该锁，
+	# 导致 LuCI 调用 /etc/init.d/AdGuardHome status 时阻塞约 10s，状态检测迟迟不更新。
 	(sleep 10 && \
 		pgrep "${binpath##*/}" >/dev/null 2>&1 || { \
 			logger -t AdGuardHome "no process found after 10s, canceling redirect"; \
 			_do_redirect 0; \
-		}) &
+		}) 1000>&- &
 
 	local bypass_global="$(uci get bypass.@global[0].global_server 2>/dev/null)"
 	local bypass_adg="$(uci get bypass.@global[0].adguardhome 2>/dev/null)"
