@@ -11,7 +11,7 @@
 #           smartdns-ui WebUI（ui=1）；smartdns 核心默认不启用，由用户自行在页面决定启用。
 #
 # 二、Argon 在线壁纸来源（仅 X86_64 为 bing，其余为 none 内建壁纸）
-# 取值依据：上游 jerrykuku/luci-theme-argon（3.2.3）的 uci-defaults/30_luci-theme-argon
+# 取值依据：上游 luci-theme-argon（3.2.3）的 uci-defaults/30_luci-theme-argon
 #           迁移逻辑 uci set 'argon.@global[0].online_wallpaper=bing'。
 #
 # 三、LAN DHCPv4 显式下发 DNS = 当前 LAN IP（option 6）

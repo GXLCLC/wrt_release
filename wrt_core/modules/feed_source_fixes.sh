@@ -9,7 +9,7 @@ remove_unwanted_packages() {
         "luci-app-haproxy-tcp" "luci-app-openclash" "luci-app-mihomo" "luci-app-appfilter"
         "luci-app-msd_lite" "luci-app-unblockneteasemusic" "luci-app-adguardhome"
         # 2026-12-24：ImmortalWrt luci feed 自带 luci-theme-argon 2.4.3 与 luci-app-argon-config，
-        # 会覆盖 custom_feed 从上游 jerrykuku 仓库同步的 3.2.3，必须在 install 前移除。
+        # 会覆盖 custom_feed 从 kenzok8/openwrt-packages 同步的 3.2.3，必须在 install 前移除。
         "luci-theme-argon" "luci-app-argon-config"
     )
     local packages_net=(
