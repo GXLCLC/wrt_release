@@ -103,16 +103,16 @@ update_smartdns() {
 update_mwan3_fw4() {
     local mwan3_dir="$BUILD_DIR/feeds/packages/net/mwan3"
 
-    # 2026-12-21：改用 ImmortalWrt 24.10 feed 自带的传统版本（mwan3 2.11.16 +
-    # luci-app-mwan3 24.10），其 zh_Hans 翻译完整（172 条），不再从 dl12345 的
-    # openwrt-25.12 分支同步 3.6.12 新 UI（该 UI 397 条文案仅 150 条有中文翻译，
-    # 导致界面中英混杂）。这里只覆盖默认配置，不替换 feed 源码。
+    # 2026-12-24：X64 升级到 ImmortalWrt 25.12 分支后，Mwan3 使用该分支 feed
+    # 自带版本（mwan3 2.12.0 + luci-app-mwan3 25.12），其中文翻译完整，不再回退
+    # 到 24.10 旧版；此前弃用的 3.6.12 新 UI 仅用于区分旧版中英混杂问题。
+    # 这里只覆盖默认配置，不替换 feed 源码。
     if [ ! -d "$mwan3_dir" ]; then
         echo "未找到 $mwan3_dir，跳过 Mwan3 默认配置覆盖。"
         return 0
     fi
 
-    echo "正在写入 Mwan3 默认配置（使用 ImmortalWrt 24.10 feed 版本）..."
+    echo "正在写入 Mwan3 默认配置（适配 ImmortalWrt 25.12 feed 版本）..."
     install -Dm644 "$BASE_PATH/patches/mwan3.config" \
         "$mwan3_dir/files/etc/config/mwan3"
 }
