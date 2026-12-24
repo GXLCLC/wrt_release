@@ -1,0 +1,50 @@
+diff --git a/htdocs/luci-static/argon/css/base.css b/htdocs/luci-static/argon/css/base.css
+index 488886d..abdb12e 100644
+--- a/htdocs/luci-static/argon/css/base.css
++++ b/htdocs/luci-static/argon/css/base.css
+@@ -143,7 +143,7 @@
+   --wallpaper-alpha-floor: 0.8;
+   --login-text: #101828;
+   --login-brand-color: var(--primary);
+-  --login-brand-font: var(--font-family-sans-serif);
++  --login-brand-font: var(--font-family-brand);
+   --login-input-border: #fff;
+   --positive-bg: var(--primary-button-bg);
+   --danger-bg: var(--danger);
+@@ -303,7 +303,6 @@
+   --wallpaper-alpha-floor: 0.75;
+   --login-text: #adb5bd;
+   --login-brand-color: var(--overlay-text);
+-  --login-brand-font: var(--font-family-brand);
+   --login-input-border: #adb5bd;
+   --danger-bg: #c73850;
+   --success-bg: #028453;
+@@ -444,7 +443,6 @@
+     --wallpaper-alpha-floor: 0.75;
+     --login-text: #adb5bd;
+     --login-brand-color: var(--overlay-text);
+-    --login-brand-font: var(--font-family-brand);
+     --login-input-border: #adb5bd;
+     --danger-bg: #c73850;
+     --success-bg: #028453;
+diff --git a/htdocs/luci-static/argon/css/cascade.css b/htdocs/luci-static/argon/css/cascade.css
+index c120bbd..df8a8d3 100644
+--- a/htdocs/luci-static/argon/css/cascade.css
++++ b/htdocs/luci-static/argon/css/cascade.css
+@@ -1,2 +1,2 @@
+-@import "base.css?v=87f0c3bfae481865";
++@import "base.css?v=c623948aa2d36dc9";
+ @import "admin.css?v=89997f305e122731";
+diff --git a/less/theme.less b/less/theme.less
+index 032e74e..fb7484b 100644
+--- a/less/theme.less
++++ b/less/theme.less
+@@ -154,7 +154,7 @@
+   wallpaper-alpha-floor: .8, .75;
+   login-text: #101828, @neutral-400;
+   login-brand-color: var(--primary), var(--overlay-text);
+-  login-brand-font: var(--font-family-sans-serif), var(--font-family-brand);
++  login-brand-font: var(--font-family-brand);
+   login-input-border: @neutral-0, @neutral-400;
+ 
+   // Feedback and pending changes

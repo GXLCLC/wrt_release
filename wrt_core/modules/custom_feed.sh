@@ -288,6 +288,27 @@ install_custom_feed() {
         echo "已移除 luci-theme-argon 内嵌的 compat 兼容包目录，避免与 luci-app-argon-config 重名。"
     fi
 
+    # 2026-12-24：修复 Argon 登录页浅色模式品牌字体回退为无衬线体的问题。
+    # 补丁将 less/theme.less 的 login-brand-font 统一为 var(--font-family-brand)，
+    # 并同步更新 less@4.1.3 重新编译后的 base.css 与 cascade.css 资源哈希。
+    local argon_font_patch="$BASE_PATH/patches/argon-login-brand-font.patch"
+    if [ ! -f "$argon_font_patch" ]; then
+        echo "错误：未找到 Argon 登录页品牌字体补丁：$argon_font_patch" >&2
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+    if ! (cd "$custom_feed_dir/luci-theme-argon" && patch --dry-run --batch --fuzz=0 -p1 < "$argon_font_patch" >/dev/null); then
+        echo "错误：Argon 登录页品牌字体补丁无法应用，可能是上游主题源码已变化：$argon_font_patch" >&2
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+    if ! (cd "$custom_feed_dir/luci-theme-argon" && patch --batch --fuzz=0 -p1 < "$argon_font_patch" >/dev/null); then
+        echo "错误：应用 Argon 登录页品牌字体补丁失败：$argon_font_patch" >&2
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+    echo "已应用 Argon 登录页品牌字体补丁（登录页与后台品牌字体统一为 TypoGraphica）。"
+
     if ! sync_repo_root_package_to_feed_dir "https://github.com/rchen14b/luci-app-airoha-npu.git" "main" "$custom_feed_dir" "rchen14b/luci-app-airoha-npu" "luci-app-airoha-npu"; then
         rm -rf "$custom_feed_dir"
         return 1

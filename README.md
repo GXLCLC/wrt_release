@@ -121,7 +121,7 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 
 ### 默认主题与 Wi-Fi 名称（2026-11-07 起）
 
-- 默认 LuCI 主题为 Argon：`wrt_core/update.sh` 的 `THEME_SET="argon"`，主题包 `luci-theme-argon`（3.2.3-20261222）与配置兼容包 `luci-app-argon-config`（3.0.0-20261016）由 `custom_feed` 从 `kenzok8/openwrt-packages` 顶层目录同步（同步后会移除主题内嵌的 `compat/luci-app-argon-config` 兼容目录以避免重名），`fix_default_set()` 会把 LuCI 默认主题依赖改为该包。`feed_source_fixes.sh` 的 `remove_unwanted_packages()` 会在 feeds install 前删除 ImmortalWrt `luci` feed 自带的同名 `themes/luci-theme-argon`（2.4.3）与 `applications/luci-app-argon-config`，避免其覆盖 custom_feed 中的 3.2.3 版本。
+- 默认 LuCI 主题为 Argon：`wrt_core/update.sh` 的 `THEME_SET="argon"`，主题包 `luci-theme-argon`（3.2.3-20261222）与配置兼容包 `luci-app-argon-config`（3.0.0-20261016）由 `custom_feed` 从 `kenzok8/openwrt-packages` 顶层目录同步（同步后会移除主题内嵌的 `compat/luci-app-argon-config` 兼容目录以避免重名），`fix_default_set()` 会把 LuCI 默认主题依赖改为该包。`feed_source_fixes.sh` 的 `remove_unwanted_packages()` 会在 feeds install 前删除 ImmortalWrt `luci` feed 自带的同名 `themes/luci-theme-argon`（2.4.3）与 `applications/luci-app-argon-config`，避免其覆盖 custom_feed 中的 3.2.3 版本。构建时还会应用 `wrt_core/patches/argon-login-brand-font.patch`：把 `login-brand-font` 统一为 `var(--font-family-brand)` 并同步更新重编译后的 `base.css` 与 `cascade.css` 资源哈希，使登录页浅色模式与后台品牌字体一致使用 TypoGraphica。
 - Wi-Fi 名称不再按机型命名：LibWrt 固件为 `LibWrt`（2.4G）/ `LibWrt_5G`（5G），其余（ImmortalWrt 系）固件为 `Immortalwrt` / `Immortalwrt_5G`。前缀由 `build.sh` 依据设备配置名判定，编译期注入 `wrt_core/patches/992_set-wifi-uci.sh`。
 - 共享配置 `compile_base.config` 补充了 USB 核心与 USB 网络内核模块（`kmod-usb-core`、`kmod-usb3`、`kmod-usb-net` 及若干 `kmod-usb-net-*`）。
 
