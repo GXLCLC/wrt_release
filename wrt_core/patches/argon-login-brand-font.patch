@@ -1,5 +1,5 @@
 diff --git a/htdocs/luci-static/argon/css/base.css b/htdocs/luci-static/argon/css/base.css
-index 488886d..abdb12e 100644
+index 488886d..819c514 100644
 --- a/htdocs/luci-static/argon/css/base.css
 +++ b/htdocs/luci-static/argon/css/base.css
 @@ -143,7 +143,7 @@
@@ -27,14 +27,36 @@ index 488886d..abdb12e 100644
      --login-input-border: #adb5bd;
      --danger-bg: #c73850;
      --success-bg: #028453;
+@@ -1305,7 +1303,7 @@ body.argon-wallpaper #maincontent {
+   min-width: 0;
+   overflow-wrap: anywhere;
+   font-family: var(--login-brand-font);
+-  font-size: 1.25rem;
++  font-size: 1.875rem;
+   font-weight: normal;
+ }
+ .login-page .login-form .form-login {
 diff --git a/htdocs/luci-static/argon/css/cascade.css b/htdocs/luci-static/argon/css/cascade.css
-index c120bbd..df8a8d3 100644
+index c120bbd..8bd6724 100644
 --- a/htdocs/luci-static/argon/css/cascade.css
 +++ b/htdocs/luci-static/argon/css/cascade.css
 @@ -1,2 +1,2 @@
 -@import "base.css?v=87f0c3bfae481865";
-+@import "base.css?v=c623948aa2d36dc9";
++@import "base.css?v=a877bb1e94c179cc";
  @import "admin.css?v=89997f305e122731";
+diff --git a/less/sysauth.less b/less/sysauth.less
+index 434b12e..62aa8b2 100644
+--- a/less/sysauth.less
++++ b/less/sysauth.less
+@@ -58,7 +58,7 @@
+                 min-width: 0;
+                 overflow-wrap: anywhere;
+                 font-family: var(--login-brand-font);
+-                font-size: 1.25rem;
++                font-size: 1.875rem;
+                 font-weight: normal;
+             }
+         }
 diff --git a/less/theme.less b/less/theme.less
 index 032e74e..fb7484b 100644
 --- a/less/theme.less
