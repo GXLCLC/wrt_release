@@ -22,24 +22,22 @@ EOF
 install_opkg_distfeeds() {
     local emortal_def_dir="$BUILD_DIR/package/emortal/default-settings"
     local distfeeds_conf="$emortal_def_dir/files/99-distfeeds.conf"
-    local distfeeds_release="24.10-SNAPSHOT"
-    local distfeeds_arch="aarch64_cortex-a53"
 
-    # 2026-12-24：X86_64 升级到 ImmortalWrt 25.12 分支后，opkg 源同步改为
-    # 25.12-SNAPSHOT 的 x86_64 包架构（此前版本写死 24.10-SNAPSHOT，
-    # build.sh 仅替换架构，升级分支后软件源版本会与固件不匹配）。
+    # 2026-12-25：X86_64 跟随 ImmortalWrt 25.12 使用 APK（fragments/apk.config），
+    # 不再注入 emortal 的 opkg distfeeds：25.12-SNAPSHOT 官方源只发布 APK 索引
+    # packages.adb，opkg 请求 Packages.gz 会 404。APK 源列表由 base-files 自动生成。
     if [ "${X64_DEVICE_DEFAULTS:-0}" = "1" ]; then
-        distfeeds_release="25.12-SNAPSHOT"
-        distfeeds_arch="x86_64"
+        echo "X86_64 使用 APK 包管理器，跳过 emortal opkg distfeeds 注入。"
+        return 0
     fi
 
     if [ -d "$emortal_def_dir" ] && [ ! -f "$distfeeds_conf" ]; then
-        cat <<EOF >"$distfeeds_conf"
-src/gz openwrt_base https://downloads.immortalwrt.org/releases/${distfeeds_release}/packages/${distfeeds_arch}/base/
-src/gz openwrt_luci https://downloads.immortalwrt.org/releases/${distfeeds_release}/packages/${distfeeds_arch}/luci/
-src/gz openwrt_packages https://downloads.immortalwrt.org/releases/${distfeeds_release}/packages/${distfeeds_arch}/packages/
-src/gz openwrt_routing https://downloads.immortalwrt.org/releases/${distfeeds_release}/packages/${distfeeds_arch}/routing/
-src/gz openwrt_telephony https://downloads.immortalwrt.org/releases/${distfeeds_release}/packages/${distfeeds_arch}/telephony/
+        cat <<'EOF' >"$distfeeds_conf"
+src/gz openwrt_base https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/base/
+src/gz openwrt_luci https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/luci/
+src/gz openwrt_packages https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/packages/
+src/gz openwrt_routing https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/routing/
+src/gz openwrt_telephony https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/telephony/
 EOF
 
         sed -i "/define Package\/default-settings\/install/a\\

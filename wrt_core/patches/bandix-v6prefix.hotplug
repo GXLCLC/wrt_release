@@ -1,0 +1,114 @@
+#!/bin/sh
+# 2026-12-25：为 bandix 动态挂载 br-lan 的全局 IPv6 前缀地址。
+# X64 固件的 IPv6 保持 relay + ndproxy（995_x64_ipv6_network.sh 不变），
+# br-lan 默认只有 fe80::/64，bandix 无法识别客户端全局 IPv6 子网。
+# 本脚本仅在 wan6 ifup/ifupdate 时，从 WAN 的 /64 GUA 提取前 64 位前缀，
+# 与 br-lan MAC 派生的 EUI-64 后缀拼成全局地址挂到 br-lan（nodad noprefixroute），
+# 不添加路由、不修改 UCI；ifdown 时仅删除 /tmp/bandix-v6prefix.addr 记录的地址。
+
+STATE_FILE="/tmp/bandix-v6prefix.addr"
+BRIDGE_DEV="br-lan"
+SYSFS_NET_DIR="/sys/class/net"
+
+[ "$INTERFACE" = "wan6" ] || exit 0
+
+case "$ACTION" in
+    ifdown)
+        if [ -f "$STATE_FILE" ]; then
+            old_addr=$(cat "$STATE_FILE" 2>/dev/null)
+            if [ -n "$old_addr" ]; then
+                ip -6 addr del "$old_addr/64" dev "$BRIDGE_DEV" 2>/dev/null
+            fi
+            rm -f "$STATE_FILE"
+        fi
+        exit 0
+        ;;
+    ifup|ifupdate)
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+l3_device=$(ubus call network.interface.wan6 status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+[ -n "$l3_device" ] || exit 0
+
+wan_addrs=$(ip -6 -o addr show dev "$l3_device" scope global 2>/dev/null)
+[ -n "$wan_addrs" ] || exit 0
+
+prefix=$(printf '%s\n' "$wan_addrs" | awk '
+    function emit_prefix(addr,    idx, left, right, nl, nr, miss, i, l, r, g) {
+        if (index(addr, "::") > 0) {
+            idx = index(addr, "::")
+            left = substr(addr, 1, idx - 1)
+            right = substr(addr, idx + 2)
+            nl = (left == "" ? 0 : split(left, l, ":"))
+            nr = (right == "" ? 0 : split(right, r, ":"))
+            miss = 8 - nl - nr
+            for (i = 1; i <= nl; i++) g[i] = l[i]
+            for (i = 1; i <= miss; i++) g[nl + i] = "0"
+            for (i = 1; i <= nr; i++) g[nl + miss + i] = r[i]
+        } else {
+            split(addr, g, ":")
+        }
+        print g[1] ":" g[2] ":" g[3] ":" g[4]
+    }
+    {
+        addr = ""
+        for (i = 1; i <= NF; i++) {
+            if ($i ~ /\/64$/) {
+                addr = $i
+                sub(/\/64$/, "", addr)
+                break
+            }
+        }
+        if (addr == "") next
+        # 仅取 GUA（2000::/3，首段以 2 或 3 开头），排除 ULA / link-local
+        if (addr !~ /^[23][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:/) next
+        emit_prefix(addr)
+        exit
+    }
+')
+[ -n "$prefix" ] || exit 0
+
+mac=$(cat "$SYSFS_NET_DIR/$BRIDGE_DEV/address" 2>/dev/null)
+[ -n "$mac" ] || exit 0
+
+iid=$(awk -v mac="$mac" 'BEGIN {
+    mac = tolower(mac)
+    gsub(/:/, "", mac)
+    if (length(mac) != 12 || mac !~ /^[0-9a-f]+$/) exit 1
+    m1 = substr(mac, 1, 2)
+    lo = index("0123456789abcdef", substr(m1, 2, 1)) - 1
+    if (lo < 0) exit 1
+    if (lo % 4 < 2) lo += 2; else lo -= 2
+    m1p = substr(m1, 1, 1) substr("0123456789abcdef", lo + 1, 1)
+    printf "%s%s:%sff:fe%s:%s", m1p, substr(mac, 3, 2), substr(mac, 5, 2), substr(mac, 7, 2), substr(mac, 9, 4)
+}') || exit 0
+[ -n "$iid" ] || exit 0
+
+addr="${prefix}:${iid}"
+
+old_addr=""
+[ -f "$STATE_FILE" ] && old_addr=$(cat "$STATE_FILE" 2>/dev/null)
+
+lan_addrs=$(ip -6 addr show dev "$BRIDGE_DEV" 2>/dev/null)
+
+# 已是本脚本挂载的同一地址，保持幂等
+if [ "$old_addr" = "$addr" ] && printf '%s\n' "$lan_addrs" | grep -Fq " ${addr}/64 "; then
+    exit 0
+fi
+
+# 前缀变化：只删除本脚本上次记录的旧地址
+if [ -n "$old_addr" ] && [ "$old_addr" != "$addr" ]; then
+    ip -6 addr del "$old_addr/64" dev "$BRIDGE_DEV" 2>/dev/null
+fi
+
+if ! printf '%s\n' "$lan_addrs" | grep -Fq " ${addr}/64 "; then
+    ip -6 addr add "$addr/64" dev "$BRIDGE_DEV" nodad noprefixroute 2>/dev/null
+fi
+
+if ip -6 addr show dev "$BRIDGE_DEV" 2>/dev/null | grep -Fq " ${addr}/64 "; then
+    printf '%s\n' "$addr" >"$STATE_FILE"
+fi
+exit 0
