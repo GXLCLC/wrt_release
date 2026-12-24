@@ -165,6 +165,40 @@ fix_airoha_npu_luci_mk() {
 }
 
 
+fix_oaf_acl_conflict() {
+    local custom_feed_dir="$1"
+    local appfilter_dir="$custom_feed_dir/open-app-filter"
+    local appfilter_acl="$appfilter_dir/files/luci-app-oaf.json"
+    local renamed_acl="$appfilter_dir/files/appfilter.json"
+    local appfilter_mk="$appfilter_dir/Makefile"
+    local luci_oaf_acl="$custom_feed_dir/luci-app-oaf/root/usr/share/rpcd/acl.d/luci-app-oaf.json"
+
+    if [ ! -f "$appfilter_acl" ] || [ ! -f "$luci_oaf_acl" ]; then
+        return 0
+    fi
+
+    # 2026-12-25：appfilter 与 luci-app-oaf 都安装
+    # /usr/share/rpcd/acl.d/luci-app-oaf.json，但两者内容不同（前者授权 fwx 的
+    # UCI/ubus 访问，后者授权 appfilter 的 UCI 访问）。opkg 下会互相覆盖，
+    # APK 下直接报 "trying to overwrite ... owned by appfilter" 导致构建失败。
+    # 将 appfilter 的 ACL 文件改名为 appfilter.json 并同步 Makefile 安装路径，
+    # rpcd 会加载 acl.d 下的全部 *.json，两份 ACL 可共存且权限不丢失。
+    if ! mv -f "$appfilter_acl" "$renamed_acl"; then
+        echo "错误：无法重命名 appfilter 的 ACL 文件：$appfilter_acl" >&2
+        return 1
+    fi
+
+    if [ -f "$appfilter_mk" ] && grep -q '\./files/luci-app-oaf\.json' "$appfilter_mk"; then
+        if ! sed -i 's#\./files/luci-app-oaf\.json#./files/appfilter.json#g' "$appfilter_mk"; then
+            echo "错误：无法更新 appfilter Makefile 的 ACL 安装路径：$appfilter_mk" >&2
+            return 1
+        fi
+    fi
+
+    echo "已将 appfilter 的 ACL 文件重命名为 appfilter.json，避免与 luci-app-oaf 的同名 ACL 文件冲突。"
+}
+
+
 register_local_feed_source() {
     local custom_feed_dir="$1"
     local feeds_path="$2"
@@ -338,6 +372,11 @@ install_custom_feed() {
     fi
 
     if ! fix_emmc_health_luci_js_deps "$custom_feed_dir/luci-app-emmc-health"; then
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+
+    if ! fix_oaf_acl_conflict "$custom_feed_dir"; then
         rm -rf "$custom_feed_dir"
         return 1
     fi
