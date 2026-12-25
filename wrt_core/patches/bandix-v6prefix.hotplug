@@ -1,10 +1,23 @@
 #!/bin/sh
-# 2026-12-25：为 bandix 动态挂载 br-lan 的全局 IPv6 前缀地址。
+# 2026-12-25：为 bandix 动态挂载 br-lan 的全局 IPv6 前缀地址（relay 模式）。
 # X64 固件的 IPv6 保持 relay + ndproxy（995_x64_ipv6_network.sh 不变），
 # br-lan 默认只有 fe80::/64，bandix 无法识别客户端全局 IPv6 子网。
 # 本脚本仅在 wan6 ifup/ifupdate 时，从 WAN 的 /64 GUA 提取前 64 位前缀，
 # 与 br-lan MAC 派生的 EUI-64 后缀拼成全局地址挂到 br-lan（nodad noprefixroute），
-# 不添加路由、不修改 UCI；ifdown 时仅删除 /tmp/bandix-v6prefix.addr 记录的地址。
+# 不添加路由、不修改 UCI。
+#
+# 2026-12-25 修订：
+#   1. 清理不再依赖 /tmp/bandix-v6prefix.addr（旧实现里该文件可能为空或丢失，
+#      前缀变化后只会不断累积历史前缀地址）。改为扫描 br-lan 上
+#      「scope global + /64 + nodad + noprefixroute + IID 等于本脚本 EUI-64」的地址。
+#   2. 顺序改为「先确保当前前缀地址存在，再删除旧前缀地址」，避免 bandix 每 30 秒
+#      采样时落在没有全局地址的空窗。
+#   3. PD 兼容：若 br-lan 已存在非本脚本生成的全局 /64 地址（例如将来 WAN6 拿到 PD 后
+#      由 netifd/odhcpd 分配给 LAN），只清理本脚本遗留地址并退出，bandix 直接使用真实
+#      LAN 前缀，不再叠加 WAN 口前缀。
+#   4. ifdown 时删除本脚本生成的全部地址（不再只删状态文件里记录的那一个）。
+#   5. 地址比较统一规范化（展开 ::、小写、去掉每组前导零），避免 "0204:" 与 "204:"
+#      的文本差异导致「地址已存在」判断失败、状态文件写不进去。
 
 STATE_FILE="/tmp/bandix-v6prefix.addr"
 BRIDGE_DEV="br-lan"
@@ -12,15 +25,95 @@ SYSFS_NET_DIR="/sys/class/net"
 
 [ "$INTERFACE" = "wan6" ] || exit 0
 
+mac=$(cat "$SYSFS_NET_DIR/$BRIDGE_DEV/address" 2>/dev/null)
+[ -n "$mac" ] || exit 0
+
+iid=$(awk -v mac="$mac" 'BEGIN {
+    mac = tolower(mac)
+    gsub(/:/, "", mac)
+    if (length(mac) != 12 || mac !~ /^[0-9a-f]+$/) exit 1
+    m1 = substr(mac, 1, 2)
+    lo = index("0123456789abcdef", substr(m1, 2, 1)) - 1
+    if (lo < 0) exit 1
+    if (lo % 4 < 2) lo += 2; else lo -= 2
+    m1p = substr(m1, 1, 1) substr("0123456789abcdef", lo + 1, 1)
+    printf "%s%s:%sff:fe%s:%s", m1p, substr(mac, 3, 2), substr(mac, 5, 2), substr(mac, 7, 2), substr(mac, 9, 4)
+}') || exit 0
+[ -n "$iid" ] || exit 0
+
+# awk 规范化函数：展开 ::、小写、去掉每组前导零，输出 8 组
+NORM_AWK='
+function norm(a,   idx, left, right, nl, nr, miss, i, l, r, g, out, v, n) {
+    sub(/\/.*$/, "", a)
+    a = tolower(a)
+    if (index(a, "::") > 0) {
+        idx = index(a, "::")
+        left = substr(a, 1, idx - 1)
+        right = substr(a, idx + 2)
+        nl = (left == "" ? 0 : split(left, l, ":"))
+        nr = (right == "" ? 0 : split(right, r, ":"))
+        miss = 8 - nl - nr
+        for (i = 1; i <= nl; i++) g[i] = l[i]
+        for (i = 1; i <= miss; i++) g[nl + i] = "0"
+        for (i = 1; i <= nr; i++) g[nl + miss + i] = r[i]
+    } else {
+        n = split(a, g, ":")
+        for (i = n + 1; i <= 8; i++) g[i] = "0"
+    }
+    out = ""
+    for (i = 1; i <= 8; i++) {
+        v = g[i]
+        sub(/^0+/, "", v)
+        if (v == "") v = "0"
+        out = (i == 1 ? v : out ":" v)
+    }
+    return out
+}
+'
+
+norm6() {
+    printf '%s\n' "$1" | awk "$NORM_AWK"'{ print norm($0) }'
+}
+
+iid_norm=$(norm6 "0:0:0:0:${iid}")
+addr_tail=$(printf '%s\n' "$iid_norm" | awk -F: '{print $5 ":" $6 ":" $7 ":" $8}')
+
+# 列出本脚本生成的地址：scope global + /64 + nodad + noprefixroute + IID 为本脚本 EUI-64
+list_script_addrs() {
+    ip -6 -o addr show dev "$BRIDGE_DEV" scope global 2>/dev/null | awk -v tail="$addr_tail" "$NORM_AWK"'
+    $4 ~ /\/64$/ && / nodad/ && / noprefixroute/ {
+        n = norm($4)
+        split(n, g, ":")
+        t = g[5] ":" g[6] ":" g[7] ":" g[8]
+        if (t == tail) print $4
+    }'
+}
+
+# 判断某地址是否已挂在 br-lan（规范化比较）
+addr_on_dev() {
+    want=$(norm6 "$1")
+    ip -6 -o addr show dev "$BRIDGE_DEV" scope global 2>/dev/null | awk -v want="$want" "$NORM_AWK"'
+    $4 ~ /\/64$/ { if (norm($4) == want) { found = 1; exit } }
+    END { exit (found ? 0 : 1) }'
+}
+
+# 删除本脚本生成的地址；keep 非空时保留该地址
+cleanup_script_addrs() {
+    keep="$1"
+    keep_norm=""
+    [ -n "$keep" ] && keep_norm=$(norm6 "$keep")
+    for cidr in $(list_script_addrs); do
+        if [ -n "$keep_norm" ] && [ "$(norm6 "${cidr%/*}")" = "$keep_norm" ]; then
+            continue
+        fi
+        ip -6 addr del "$cidr" dev "$BRIDGE_DEV" 2>/dev/null
+    done
+}
+
 case "$ACTION" in
     ifdown)
-        if [ -f "$STATE_FILE" ]; then
-            old_addr=$(cat "$STATE_FILE" 2>/dev/null)
-            if [ -n "$old_addr" ]; then
-                ip -6 addr del "$old_addr/64" dev "$BRIDGE_DEV" 2>/dev/null
-            fi
-            rm -f "$STATE_FILE"
-        fi
+        cleanup_script_addrs ""
+        rm -f "$STATE_FILE"
         exit 0
         ;;
     ifup|ifupdate)
@@ -29,6 +122,21 @@ case "$ACTION" in
         exit 0
         ;;
 esac
+
+# PD/真实 LAN 前缀模式：br-lan 已有非本脚本生成的全局 /64 地址 → 只清理本脚本地址后退出
+real_lan_gua=$(ip -6 -o addr show dev "$BRIDGE_DEV" scope global 2>/dev/null | awk -v tail="$addr_tail" "$NORM_AWK"'
+$4 ~ /\/64$/ {
+    n = norm($4)
+    split(n, g, ":")
+    t = g[5] ":" g[6] ":" g[7] ":" g[8]
+    is_script = (t == tail) && ($0 ~ / nodad/) && ($0 ~ / noprefixroute/)
+    if (!is_script) { print $4; exit }
+}')
+if [ -n "$real_lan_gua" ]; then
+    cleanup_script_addrs ""
+    rm -f "$STATE_FILE"
+    exit 0
+fi
 
 l3_device=$(ubus call network.interface.wan6 status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
 [ -n "$l3_device" ] || exit 0
@@ -71,44 +179,19 @@ prefix=$(printf '%s\n' "$wan_addrs" | awk '
 ')
 [ -n "$prefix" ] || exit 0
 
-mac=$(cat "$SYSFS_NET_DIR/$BRIDGE_DEV/address" 2>/dev/null)
-[ -n "$mac" ] || exit 0
-
-iid=$(awk -v mac="$mac" 'BEGIN {
-    mac = tolower(mac)
-    gsub(/:/, "", mac)
-    if (length(mac) != 12 || mac !~ /^[0-9a-f]+$/) exit 1
-    m1 = substr(mac, 1, 2)
-    lo = index("0123456789abcdef", substr(m1, 2, 1)) - 1
-    if (lo < 0) exit 1
-    if (lo % 4 < 2) lo += 2; else lo -= 2
-    m1p = substr(m1, 1, 1) substr("0123456789abcdef", lo + 1, 1)
-    printf "%s%s:%sff:fe%s:%s", m1p, substr(mac, 3, 2), substr(mac, 5, 2), substr(mac, 7, 2), substr(mac, 9, 4)
-}') || exit 0
-[ -n "$iid" ] || exit 0
-
 addr="${prefix}:${iid}"
 
-old_addr=""
-[ -f "$STATE_FILE" ] && old_addr=$(cat "$STATE_FILE" 2>/dev/null)
-
-lan_addrs=$(ip -6 addr show dev "$BRIDGE_DEV" 2>/dev/null)
-
-# 已是本脚本挂载的同一地址，保持幂等
-if [ "$old_addr" = "$addr" ] && printf '%s\n' "$lan_addrs" | grep -Fq " ${addr}/64 "; then
-    exit 0
-fi
-
-# 前缀变化：只删除本脚本上次记录的旧地址
-if [ -n "$old_addr" ] && [ "$old_addr" != "$addr" ]; then
-    ip -6 addr del "$old_addr/64" dev "$BRIDGE_DEV" 2>/dev/null
-fi
-
-if ! printf '%s\n' "$lan_addrs" | grep -Fq " ${addr}/64 "; then
+# 1) 先确保当前前缀地址存在（幂等）
+if ! addr_on_dev "$addr"; then
     ip -6 addr add "$addr/64" dev "$BRIDGE_DEV" nodad noprefixroute 2>/dev/null
 fi
 
-if ip -6 addr show dev "$BRIDGE_DEV" 2>/dev/null | grep -Fq " ${addr}/64 "; then
+# 2) 再清理本脚本遗留的旧前缀地址（保留当前 addr）
+cleanup_script_addrs "$addr"
+
+if addr_on_dev "$addr"; then
     printf '%s\n' "$addr" >"$STATE_FILE"
+else
+    rm -f "$STATE_FILE"
 fi
 exit 0

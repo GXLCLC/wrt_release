@@ -7,6 +7,7 @@
 #   2. dns.upstream_dns：114.114.114.114 与 223.5.5.5。
 #   3. dns.enable_dnssec：true（用户原文「DNSESC」，按 DNSSEC 处理）。
 #   4. DNS 缓存：cache_size 4194304（>0 即启用），覆盖最小/最大 TTL 为 120 / 7200。
+#   5. 2026-12-25：user_rules 自定义过滤规则全部清空（原有 22 条整域放行/封禁规则删除）。
 bind_host: 0.0.0.0
 bind_port: 3000
 beta_bind_port: 0
@@ -114,29 +115,8 @@ filters:
     name: 刘淳的清单
     id: 1003
 whitelist_filters: []
-user_rules:
-  - '@@||taobao.com^$important'
-  - '@@||tmall.com^$important'
-  - '@@||jd.com^important'
-  - '@@||flyme.cn^$important'
-  - '@@||meizu.com^$important'
-  - '@@||wl.jd.com^$important'
-  - '@@||flydigi.com^'
-  - '@@||pv.sohu.com^$important'
-  - /googleads.$~script,domain=~googleads.github.io
-  - /pagead/lvz?
-  - '||google.com/pagead/'
-  - '||static.doubleclick.net^$domain=youtube.com'
-  - '||youtube.com/get_midroll_'
-  - '||5hz.org^'
-  - '@@||000714.xyz^'
-  - '@@||blueskyxn.com^'
-  - '||topnewsfeeds.net^'
-  - '||nbryb.com^'
-  - '||superbdolly.com^'
-  - '||salutationcheerlessdemote.com^'
-  - '||buildingdoodlesquare.com^'
-  - '||colonistnobilityheroic.com^'
+# 2026-12-25：按用户要求清空自定义过滤规则（原有 22 条整域放行/封禁规则全部删除）。
+user_rules: []
 dhcp:
   enabled: false
   interface_name: ""
