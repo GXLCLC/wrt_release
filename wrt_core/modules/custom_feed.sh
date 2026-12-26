@@ -61,7 +61,8 @@ sync_sparse_packages_to_feed_dir() {
 
     for pkg in "${packages[@]}"; do
         if [ -d "$tmp_dir/$pkg" ]; then
-            target_pkg="$target_dir/$pkg"
+            # 2026-12-26：兼容仓库内嵌套路径（如 packages/<包名>），落点统一按目录名（basename）。
+            target_pkg="$target_dir/$(basename "$pkg")"
             if ! mkdir -p "$(dirname "$target_pkg")" || ! rm -rf "$target_pkg" || ! mv "$tmp_dir/$pkg" "$target_pkg"; then
                 echo "错误：无法将 $repo_label 的 $pkg 移动到 $target_pkg" >&2
                 rm -rf "$tmp_dir"
@@ -253,6 +254,7 @@ install_custom_feed() {
         open-app-filter luci-app-oaf lucky luci-app-lucky luci-app-easytier
         luci-app-emmc-health luci-app-airoha-npu
         ddnsto luci-app-ddnsto luci-theme-argon luci-app-argon-config luci-app-turboacc luci-app-wechatpush
+        luci-theme-maofan luci-app-maofan maofan-data maofan-stun
     )
     local custom_feed_sources=()
     local missing_feed_dirs=()
@@ -282,6 +284,12 @@ install_custom_feed() {
         # kenzok8/small-package 只有 other/lean/luci-app-turboacc（非顶层目录）；
         # 本仓库 luci 分支顶层即 luci-app-turboacc 包目录，可稀疏同步后直接落到 custom_feed 根。
         "chenmozhijin/turboacc|https://github.com/chenmozhijin/turboacc.git|luci|luci-app-turboacc"
+        # 2026-12-26：按用户要求新增 MaoFan（猫点饭）主题与配套仪表盘套件（默认主题仍为 Argon）。
+        # 该仓库把源码包放在根目录 packages/ 下而非顶层包目录，故以 "packages/<包名>" 形式
+        # 稀疏同步，由 sync_sparse_packages_to_feed_dir 按目录 basename 落到 custom_feed 根
+        # （luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun）。
+        # 仅在 x64_immwrt.config 中选中预装，不修改 luci.main.mediaurlbase，Argon 保持默认主题。
+        "huladabang/luci-theme-maofan|https://github.com/huladabang/luci-theme-maofan.git|main|packages/luci-theme-maofan packages/luci-app-maofan packages/maofan-data packages/maofan-stun"
     )
 
     feeds_path=$(get_feeds_path)

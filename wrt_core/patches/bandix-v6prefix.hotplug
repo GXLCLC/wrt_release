@@ -4,7 +4,7 @@
 # br-lan 默认只有 fe80::/64，bandix 无法识别客户端全局 IPv6 子网。
 # 本脚本仅在 wan6 ifup/ifupdate 时，从 WAN 的 /64 GUA 提取前 64 位前缀，
 # 与 br-lan MAC 派生的 EUI-64 后缀拼成全局地址挂到 br-lan（nodad noprefixroute），
-# 不添加路由、不修改 UCI。
+# 不添加路由；同步把该 /64 写入 nlbwmon 的 local_network（见 2026-12-26 修订）。
 #
 # 2026-12-25 修订：
 #   1. 清理不再依赖 /tmp/bandix-v6prefix.addr（旧实现里该文件可能为空或丢失，
@@ -18,6 +18,18 @@
 #   4. ifdown 时删除本脚本生成的全部地址（不再只删状态文件里记录的那一个）。
 #   5. 地址比较统一规范化（展开 ::、小写、去掉每组前导零），避免 "0204:" 与 "204:"
 #      的文本差异导致「地址已存在」判断失败、状态文件写不进去。
+#
+# 2026-12-26 修订：
+#   6. 同步 nlbwmon 的 IPv6 本地网段。nlbwmon 只统计命中 -s 本地网段的连接，其 init
+#      通过 network_get_subnets6 lan 生成 -s；但 LAN 为 relay/static 时该值为空
+#      （br-lan 的全局地址由本脚本用 ip addr add 挂载，netifd 接口状态里没有），
+#      导致 IPv6 流量完全不计。这里在挂载当前 /64 的同时，把规范化后的
+#      "<前缀>::/64" 写入 nlbwmon.@nlbwmon[0].local_network（先删列表里所有含 ":"
+#      的旧 IPv6 项再加新值），仅当列表变化时 uci commit 并重启 nlbwmon
+#      （nlbwmon 退出时落盘、启动时恢复数据库，重启不丢历史统计）。
+#      ifdown 时移除该 IPv6 网段；PD 模式则使用 br-lan 真实 LAN 前缀。
+#      注意：须保留 fw4 flowtable 的 counter 标志（fw4 默认生成），软件流量卸载下
+#      conntrack 计数仍会逐包更新，nlbwmon 才能准确统计 IPv4/IPv6。
 
 STATE_FILE="/tmp/bandix-v6prefix.addr"
 BRIDGE_DEV="br-lan"
@@ -75,6 +87,41 @@ norm6() {
     printf '%s\n' "$1" | awk "$NORM_AWK"'{ print norm($0) }'
 }
 
+# 由 IPv6 地址/CIDR 生成 nlbwmon 可用的 /64 前缀（如 2409:895c:7f46:26bc::/64）
+norm_cidr64() {
+    printf '%s\n' "$1" | awk "$NORM_AWK"'{ n = norm($0); split(n, g, ":"); printf "%s:%s:%s:%s::/64\n", g[1], g[2], g[3], g[4] }'
+}
+
+# 同步 nlbwmon 的 IPv6 本地网段（参数为空则移除 IPv6 项）；仅列表变化时提交并重启。
+sync_nlbwmon_subnet() {
+    want="$1"
+    seen=0
+    changed=0
+    cur=$(uci -q get nlbwmon.@nlbwmon[0].local_network 2>/dev/null)
+    for entry in $cur; do
+        case "$entry" in
+            *:*)
+                if [ -n "$want" ] && [ "$seen" = "0" ] && [ "$entry" = "$want" ]; then
+                    seen=1
+                    continue
+                fi
+                if uci -q del_list nlbwmon.@nlbwmon[0].local_network="$entry" >/dev/null 2>&1; then
+                    changed=1
+                fi
+                ;;
+        esac
+    done
+    if [ -n "$want" ] && [ "$seen" = "0" ]; then
+        if uci -q add_list nlbwmon.@nlbwmon[0].local_network="$want" >/dev/null 2>&1; then
+            changed=1
+        fi
+    fi
+    if [ "$changed" = "1" ]; then
+        uci -q commit nlbwmon >/dev/null 2>&1
+        /etc/init.d/nlbwmon restart >/dev/null 2>&1
+    fi
+}
+
 iid_norm=$(norm6 "0:0:0:0:${iid}")
 addr_tail=$(printf '%s\n' "$iid_norm" | awk -F: '{print $5 ":" $6 ":" $7 ":" $8}')
 
@@ -113,6 +160,7 @@ cleanup_script_addrs() {
 case "$ACTION" in
     ifdown)
         cleanup_script_addrs ""
+        sync_nlbwmon_subnet ""
         rm -f "$STATE_FILE"
         exit 0
         ;;
@@ -134,6 +182,7 @@ $4 ~ /\/64$/ {
 }')
 if [ -n "$real_lan_gua" ]; then
     cleanup_script_addrs ""
+    sync_nlbwmon_subnet "$(norm_cidr64 "$real_lan_gua")"
     rm -f "$STATE_FILE"
     exit 0
 fi
@@ -194,4 +243,7 @@ if addr_on_dev "$addr"; then
 else
     rm -f "$STATE_FILE"
 fi
+
+# 3) 同步 nlbwmon 的 IPv6 本地网段（与 bandix 共用的当前 /64）
+sync_nlbwmon_subnet "$(norm_cidr64 "$addr")"
 exit 0
