@@ -500,7 +500,15 @@ make -j$(($(nproc) + 1)) || make -j1 V=s
 FIRMWARE_DIR="$BASE_PATH/../firmware"
 \rm -rf "$FIRMWARE_DIR"
 mkdir -p "$FIRMWARE_DIR"
-find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec cp -f {} "$FIRMWARE_DIR/" \;
+# 2026-12-26：X86_64 只收集 squashfs efi 合并镜像与 manifest；不收集/上传 EXT4 镜像、
+# 内核文件（*-kernel.bin）与 rootfs 归档（*rootfs.tar.gz）。其中 ext4/targz 已在
+# x64_immwrt.config 关闭生成，*-kernel.bin 由 target_fixes.sh 移除 KERNEL_INSTALL 后不再生成，
+# 此处再按白名单过滤一次，防止残留文件进入 firmware/ 被工作流上传。
+if [[ $Dev == x64* ]]; then
+    find "$TARGET_DIR" -type f \( -name "*.manifest" -o -name "*efi.img.gz" \) ! -name "*ext4*" -exec cp -f {} "$FIRMWARE_DIR/" \;
+else
+    find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec cp -f {} "$FIRMWARE_DIR/" \;
+fi
 \rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
 
 if [[ -d action_build ]]; then

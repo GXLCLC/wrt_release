@@ -81,7 +81,22 @@ apply_x64_device_defaults() {
         fi
     done
 
-    echo "X86_64 专属默认设置已注入：CPU 温度脚本 + 防火墙/卸载默认值 + IPv6 中继默认配置 + bandix IPv6 前缀 hotplug + Turboacc 软件卸载。"
+    # 3.1) 2026-12-26：X64 不生成内核文件（*-kernel.bin）。
+    #      x86/image/Makefile 的 Device/Default 固定 KERNEL_INSTALL := 1，使每设备内核
+    #      被复制到 bin/targets 生成独立 *-kernel.bin；这里仅删除该安装标志，保留
+    #      KERNEL := kernel-bin（合并镜像仍通过 $(KDIR)/bzImage 正常构建）。
+    local x86_image_mk="$BUILD_DIR/target/linux/x86/image/Makefile"
+    if [ -f "$x86_image_mk" ]; then
+        if grep -qE '^[[:space:]]*KERNEL_INSTALL[[:space:]]*:=[[:space:]]*1[[:space:]]*$' "$x86_image_mk"; then
+            sed -i -E '/^[[:space:]]*KERNEL_INSTALL[[:space:]]*:=[[:space:]]*1[[:space:]]*$/d' "$x86_image_mk"
+            echo "已移除 x86 image Makefile 的 KERNEL_INSTALL := 1：X64 不再生成 *-kernel.bin。"
+        else
+            echo "x86 image Makefile 未发现 KERNEL_INSTALL := 1（上游可能已调整）：$x86_image_mk"
+        fi
+    else
+        echo "警告：未找到 x86 image Makefile，跳过 kernel.bin 安装标志处理：$x86_image_mk" >&2
+    fi
+    echo "X86_64 专属默认设置已注入：CPU 温度脚本 + 防火墙/卸载默认值 + IPv6 中继默认配置 + bandix IPv6 前缀 hotplug + Turboacc 软件卸载 + 不生成 kernel.bin。"
 }
 
 

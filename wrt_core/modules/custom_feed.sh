@@ -200,6 +200,38 @@ fix_oaf_acl_conflict() {
 }
 
 
+# 2026-12-26：修复 ddnsto LuCI 页面在大屏下未铺满（内容居中、两侧留白，看起来像被缩放）。
+# luci-app-ddnsto/root/www/luci-static/ddnsto/index.js 是前端打包产物（React + Shadow DOM），
+# 主容器「max-w-5xl mx-auto px-6 py-8」使用 Tailwind 类 max-w-5xl，内联 CSS 规则为
+#   .max-w-5xl{max-width:var(--container-5xl)}   且 --container-5xl: 64rem（即 1024px）
+# 构建期改为 .max-w-5xl{max-width:none}，让内容按可用宽度铺满。
+# 文件缺失或规则不符（上游改版）时直接报错中止，避免静默漏修。
+fix_ddnsto_layout() {
+    local custom_feed_dir="$1"
+    local ddnsto_js="$custom_feed_dir/luci-app-ddnsto/root/www/luci-static/ddnsto/index.js"
+    local old_rule='.max-w-5xl{max-width:var(--container-5xl)}'
+    local new_rule='.max-w-5xl{max-width:none}'
+
+    if [ ! -f "$ddnsto_js" ]; then
+        echo "错误：未找到 luci-app-ddnsto 前端 index.js：$ddnsto_js" >&2
+        return 1
+    fi
+
+    if grep -qF "$old_rule" "$ddnsto_js"; then
+        if ! sed -i 's/\.max-w-5xl{max-width:var(--container-5xl)}/.max-w-5xl{max-width:none}/g' "$ddnsto_js"; then
+            echo "错误：无法替换 ddnsto 前端 max-w-5xl 规则：$ddnsto_js" >&2
+            return 1
+        fi
+        echo "已修复 ddnsto 前端布局：.max-w-5xl 的 max-width 由 var(--container-5xl)（64rem/1024px）改为 none。"
+    elif grep -qF "$new_rule" "$ddnsto_js"; then
+        echo "ddnsto 前端布局已是 .max-w-5xl{max-width:none}，无需修改。"
+    else
+        echo "错误：ddnsto 前端 index.js 未找到预期的 $old_rule 规则，上游可能已更新：$ddnsto_js" >&2
+        return 1
+    fi
+    return 0
+}
+
 register_local_feed_source() {
     local custom_feed_dir="$1"
     local feeds_path="$2"
@@ -385,6 +417,11 @@ install_custom_feed() {
     fi
 
     if ! fix_oaf_acl_conflict "$custom_feed_dir"; then
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+
+    if ! fix_ddnsto_layout "$custom_feed_dir"; then
         rm -rf "$custom_feed_dir"
         return 1
     fi
