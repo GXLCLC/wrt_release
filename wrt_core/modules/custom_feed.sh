@@ -315,12 +315,14 @@ install_custom_feed() {
         # 2026-11-09：X86_64 的 Turboacc。已核实 immortalwrt/luci 未收录 luci-app-turboacc，
         # kenzok8/small-package 只有 other/lean/luci-app-turboacc（非顶层目录）；
         # 本仓库 luci 分支顶层即 luci-app-turboacc 包目录，可稀疏同步后直接落到 custom_feed 根。
+        # 2026-12-29：京东云 IPQ60xx（immwrt / libwrt）配置也开始选中该包，按推荐设置启用。
         "chenmozhijin/turboacc|https://github.com/chenmozhijin/turboacc.git|luci|luci-app-turboacc"
-        # 2026-12-26：按用户要求新增 MaoFan（猫点饭）主题与配套仪表盘套件（默认主题仍为 Argon）。
+        # 2026-12-26：按用户要求新增 MaoFan（猫点饭）主题与配套仪表盘套件。
         # 该仓库把源码包放在根目录 packages/ 下而非顶层包目录，故以 "packages/<包名>" 形式
         # 稀疏同步，由 sync_sparse_packages_to_feed_dir 按目录 basename 落到 custom_feed 根
         # （luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun）。
-        # 仅在 x64_immwrt.config 中选中预装，不修改 luci.main.mediaurlbase，Argon 保持默认主题。
+        # 2026-12-29：京东云 IPQ60xx（immwrt / libwrt）配置选中四个包并作为默认主题
+        # （ini 中 THEME_SET=maofan）；x64_immwrt.config 不选中，仅保留源。
         "huladabang/luci-theme-maofan|https://github.com/huladabang/luci-theme-maofan.git|main|packages/luci-theme-maofan packages/luci-app-maofan packages/maofan-data packages/maofan-stun"
     )
 

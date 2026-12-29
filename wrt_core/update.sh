@@ -24,7 +24,9 @@ FEEDS_CONF="feeds.conf.default"
 GOLANG_REPO="https://github.com/sbwml/packages_lang_golang"
 GOLANG_BRANCH="27.x"
 # 2026-11-07：默认主题由 Vantage 改为 Argon，主题包由 custom_feed 从 kenzok8/small-package 同步。
-THEME_SET="argon"
+# 2026-12-29：支持设备级覆盖（build.sh 读取设备 ini 的 THEME_SET 并导出，如京东云
+# IPQ60xx 为 maofan）；设备未声明时仍沿用 argon。
+THEME_SET="${THEME_SET:-argon}"
 # 全局默认 LAN 地址；设备 ini 可通过 LAN_ADDR 键覆盖（由 build.sh 导出为环境变量）。
 # 2026-11-07 起京东云 IPQ60xx、2026-11-09 起 X86_64 单独配置为 192.168.3.1；其余设备保持 192.168.1.1。
 LAN_ADDR="${LAN_ADDR:-192.168.1.1}"
@@ -79,6 +81,9 @@ stage_pre_install_source_fixes() {
     install_default_settings
     # 2026-11-09：仅 X86_64（X64_DEVICE_DEFAULTS=1）的温度脚本与防火墙默认值。
     apply_x64_device_defaults
+    # 2026-12-29：全部 IPQ60xx 芯片设备（build.sh 按 .config 目标导出
+    # IPQ60XX_DEVICE_DEFAULTS=1）默认开启硬件流量卸载，并固化 TurboACC 出厂配置。
+    apply_ipq60xx_device_defaults
     fix_miniupnpd
     update_golang
     change_dnsmasq2full
@@ -100,6 +105,8 @@ stage_pre_install_source_fixes() {
     set_build_signature
     update_nss_diag
     update_menu_location
+    # 2026-12-29：仅声明 REMOVE_LED_CONFIG=1 的设备（京东云 IPQ60xx）移除 LuCI「LED 配置」页面。
+    remove_led_config
     fix_compile_coremark
     update_dnsmasq_conf
     add_backup_info_to_sysupgrade

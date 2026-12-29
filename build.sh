@@ -460,6 +460,29 @@ if [[ -n $DEVICE_X64_DEFAULTS ]]; then
     export X64_DEVICE_DEFAULTS="$DEVICE_X64_DEFAULTS"
 fi
 
+# 2026-12-29：设备级默认 LuCI 主题覆盖。仅当设备 ini 显式声明 THEME_SET 时导出；
+# 未声明则 update.sh 沿用全局默认 argon。update.sh 的 fix_default_set 用它替换
+# LuCI 默认主题依赖，target_fixes.sh 用它注入 997_default_theme.sh 设置 mediaurlbase。
+DEVICE_THEME_SET=$(read_ini_by_key "THEME_SET")
+if [[ -n $DEVICE_THEME_SET ]]; then
+    export THEME_SET="$DEVICE_THEME_SET"
+fi
+
+# 2026-12-29：设备级移除 LuCI「LED 配置」页面开关（REMOVE_LED_CONFIG=1）。
+# 由 luci_fixes.sh 的 remove_led_config() 在构建期删除 leds.js/led-trigger 与菜单项。
+DEVICE_REMOVE_LED_CONFIG=$(read_ini_by_key "REMOVE_LED_CONFIG")
+if [[ -n $DEVICE_REMOVE_LED_CONFIG ]]; then
+    export REMOVE_LED_CONFIG="$DEVICE_REMOVE_LED_CONFIG"
+fi
+
+# 2026-12-29：IPQ60xx 芯片（qualcommax/ipq60xx）专属默认设置开关。
+# 直接按设备 .config 的目标配置判定，而不是写死在某个设备名上，使全部 ipq60xx
+# 设备（京东云 4 型号、红米 AX5、360v6、NN6000v2、兆能 M2 等）自动获得
+# 「默认开启硬件流量卸载」；其它目标不导出该变量，行为不变。
+if grep -qE '^CONFIG_TARGET_qualcommax_ipq60xx=y[[:space:]]*$' "$CONFIG_FILE"; then
+    export IPQ60XX_DEVICE_DEFAULTS=1
+fi
+
 # 2026-11-07：统一 Wi-Fi 名称前缀，取消按机型命名。
 # 判定依据为 compilecfg 命名约定：以 _libwrt 结尾的设备使用 LiBwrt/openwrt-6.x 源码，
 # 其余设备统一按 ImmortalWrt 系处理；前缀在 target_fixes.sh 注入 uci-defaults 脚本。

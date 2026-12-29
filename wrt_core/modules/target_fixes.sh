@@ -39,6 +39,16 @@ install_default_settings() {
 
     install -Dm544 "$BASE_PATH/patches/993_default_settings.sh" "$target"
     sed -i "s/@ARGON_ONLINE_WALLPAPER@/${ARGON_ONLINE_WALLPAPER:-none}/g" "$target"
+
+    # 2026-12-29：按 THEME_SET 注入固件出厂默认主题。脚本排在主题包自带的 30-*
+    # 注册脚本之后执行（uci-defaults 按文件名字典序），把 luci.main.mediaurlbase
+    # 设为 /luci-static/<THEME_SET>：默认 argon 时与 Argon 30_luci-theme-argon 一致；
+    # 京东云 IPQ60xx 等声明 THEME_SET=maofan 的设备则固定为 MaoFan（MaoFan 的
+    # 30-luci-theme-maofan 只登记 luci.themes.Maofan，不设置 mediaurlbase，若不补此
+    # 脚本会被随后执行的 30_luci-theme-argon 改回 Argon）。
+    local theme_target="$BUILD_DIR/package/base-files/files/etc/uci-defaults/997_default_theme.sh"
+    install -Dm544 "$BASE_PATH/patches/997_default_theme.sh" "$theme_target"
+    sed -i "s#@THEME_MEDIAURLBASE@#/luci-static/${THEME_SET}#g" "$theme_target"
 }
 
 
@@ -97,6 +107,59 @@ apply_x64_device_defaults() {
         echo "警告：未找到 x86 image Makefile，跳过 kernel.bin 安装标志处理：$x86_image_mk" >&2
     fi
     echo "X86_64 专属默认设置已注入：CPU 温度脚本 + 防火墙/卸载默认值 + IPv6 中继默认配置 + bandix IPv6 前缀 hotplug + Turboacc 软件卸载 + 不生成 kernel.bin。"
+}
+
+
+# 2026-12-29：IPQ60xx 芯片（qualcommax/ipq60xx）专属默认设置。
+# 由 build.sh 依据设备 .config 中的 CONFIG_TARGET_qualcommax_ipq60xx=y 自动导出
+# IPQ60XX_DEVICE_DEFAULTS=1 开启，覆盖全部 ipq60xx 设备（京东云 4 型号、红米 AX5、
+# 360v6、NN6000v2、兆能 M2 等，含 ImmortalWrt / LiBwrt 两种上游）；其它目标不声明该变量。
+apply_ipq60xx_device_defaults() {
+    [ "${IPQ60XX_DEVICE_DEFAULTS:-0}" = "1" ] || return 0
+
+    # 1) 固件首次启动时默认开启硬件流量卸载。
+    #    依据 ImmortalWrt LuCI firewall zones.js 的 offloading_type 映射：
+    #      flow_offloading=1 + flow_offloading_hw=1 => 界面选中「硬件流量卸载」
+    #      flow_offloading=1 + flow_offloading_hw=0 => 软件流量卸载
+    #    上游 qualcommax/ipq60xx 的 firewall.config 默认 flow_offloading=0，
+    #    这里由 996 uci-defaults 在首次启动时明确写入 1/1，未装 TurboACC 的设备同样生效。
+    install -Dm544 "$BASE_PATH/patches/996_ipq60xx_firewall.sh" \
+        "$BUILD_DIR/package/base-files/files/etc/uci-defaults/996_ipq60xx_firewall.sh"
+
+    # 2) 固化 TurboACC 出厂默认配置（仅选中 luci-app-turboacc 时才会安装进固件；
+    #    源码由 custom_feed 对所有设备同步，未选中的设备该文件不会进入固件）。
+    #    TurboACC 的 /etc/init.d/turboacc（START=90）每次开机都会按 /etc/config/turboacc
+    #    的 sw_flow / hw_flow / fullcone_nat / bbr_cca 重写 firewall.@defaults[0] 并设置
+    #    TCP 拥塞控制。上游出厂配置 sfe_flow='1'（需 Shortcut-FE 内核模块，IPQ60xx 未启用），
+    #    按推荐设置固化为：sw_flow=1、hw_flow=1（硬件卸载）、sfe_flow=0、bbr_cca=1、
+    #    fullcone_nat=1（ImmortalWrt / LiBwrt 的 firewall4 已原生支持 fullcone，默认即 1）。
+    #    与 x64 相同，custom_feed 源目录与 feeds 工作树（src-link 下可能是同一路径）
+    #    都尝试修改；已是目标值时 sed 不产生变化。
+    local turboacc_conf
+    for turboacc_conf in \
+        "$(get_custom_feed_source_dir)/luci-app-turboacc/root/etc/config/turboacc" \
+        "$(get_custom_feed_worktree_dir)/luci-app-turboacc/root/etc/config/turboacc"; do
+        [ -f "$turboacc_conf" ] || continue
+
+        sed -i -E \
+            -e "s/^([[:space:]]*option[[:space:]]+sw_flow[[:space:]]+)'[^']*'/\1'1'/" \
+            -e "s/^([[:space:]]*option[[:space:]]+hw_flow[[:space:]]+)'[^']*'/\1'1'/" \
+            -e "s/^([[:space:]]*option[[:space:]]+sfe_flow[[:space:]]+)'[^']*'/\1'0'/" \
+            -e "s/^([[:space:]]*option[[:space:]]+bbr_cca[[:space:]]+)'[^']*'/\1'1'/" \
+            -e "s/^([[:space:]]*option[[:space:]]+fullcone_nat[[:space:]]+)'[^']*'/\1'1'/" \
+            "$turboacc_conf"
+
+        local expected
+        for expected in "sw_flow '1'" "hw_flow '1'" "sfe_flow '0'" "bbr_cca '1'" "fullcone_nat '1'"; do
+            if ! grep -qE "^[[:space:]]*option[[:space:]]+${expected%% *}[[:space:]]+${expected#* }" "$turboacc_conf"; then
+                echo "错误：TurboACC 出厂配置固化为 ${expected} 失败（上游配置格式可能已变化）：$turboacc_conf" >&2
+                return 1
+            fi
+        done
+        echo "TurboACC 出厂默认配置已固化（硬件流量卸载 + BBR CCA + FullCone NAT + 关闭 SFE）：$turboacc_conf"
+    done
+
+    echo "IPQ60xx 专属默认设置已注入：默认开启硬件流量卸载（firewall 996 uci-defaults + TurboACC 出厂配置）。"
 }
 
 

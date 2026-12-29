@@ -21,6 +21,76 @@ update_menu_location() {
 }
 
 
+# 2026-12-29：按用户要求从京东云 IPQ60xx 固件中移除 LuCI「LED 配置」页面（插件）。
+# 仅当设备 ini 声明 REMOVE_LED_CONFIG=1 时由 build.sh 导出、update.sh 调用。
+# 上游 ImmortalWrt LuCI（OpenWrt 25.12）中该页面并非独立插件，而属于 luci-mod-system：
+#   - 视图：htdocs/luci-static/resources/view/system/leds.js
+#   - 触发器视图：htdocs/luci-static/resources/view/system/led-trigger/
+#   - 菜单：root/usr/share/luci/menu.d/luci-mod-system.json 的 "admin/system/leds" 项
+# 仅删文件会让菜单项点击 404，仅删菜单项则页面文件仍留在固件中，因此两者同时移除。
+# 菜单项通过 awk 按大括号深度整块删除（只处理该键，不动其它菜单），并用 python3
+# 校验修改后的 JSON 仍可解析；最终检查页面文件与菜单项均已消失，否则中止构建。
+remove_led_config() {
+    [ "${REMOVE_LED_CONFIG:-0}" = "1" ] || return 0
+
+    local system_dir="$BUILD_DIR/feeds/luci/modules/luci-mod-system"
+    local view_dir="$system_dir/htdocs/luci-static/resources/view/system"
+    local menu_file="$system_dir/root/usr/share/luci/menu.d/luci-mod-system.json"
+    local tmp_file
+
+    if [ ! -d "$system_dir" ]; then
+        echo "错误：未找到 luci-mod-system 源码目录，无法移除 LED 配置页面：$system_dir" >&2
+        return 1
+    fi
+
+    if [ -f "$view_dir/leds.js" ]; then
+        rm -f "$view_dir/leds.js"
+    fi
+    if [ -d "$view_dir/led-trigger" ]; then
+        rm -rf "$view_dir/led-trigger"
+    fi
+
+    if [ ! -f "$menu_file" ]; then
+        echo "错误：未找到 luci-mod-system 菜单文件，无法移除 LED 菜单项：$menu_file" >&2
+        return 1
+    fi
+
+    if grep -qE "^[[:space:]]*\"admin/system/leds\"[[:space:]]*:" "$menu_file"; then
+        tmp_file=$(mktemp)
+        awk '
+            BEGIN { skip = 0; depth = 0 }
+            skip == 0 && $0 ~ /^[[:space:]]*"admin\/system\/leds"[[:space:]]*:/ { skip = 1 }
+            skip == 1 {
+                for (i = 1; i <= length($0); i++) {
+                    c = substr($0, i, 1)
+                    if (c == "{") depth++
+                    else if (c == "}") depth--
+                }
+                if (depth <= 0) skip = 0
+                next
+            }
+            { print }
+        ' "$menu_file" > "$tmp_file"
+        mv -f "$tmp_file" "$menu_file"
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        if ! python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$menu_file"; then
+            echo "错误：移除 LED 菜单项后的 JSON 无法解析：$menu_file" >&2
+            return 1
+        fi
+    fi
+
+    if [ -e "$view_dir/leds.js" ] || [ -d "$view_dir/led-trigger" ] \
+        || grep -qE "^[[:space:]]*\"admin/system/leds\"[[:space:]]*:" "$menu_file"; then
+        echo "错误：LED 配置页面移除不完整（上游 LuCI 结构可能已变化）：$system_dir" >&2
+        return 1
+    fi
+
+    echo "已移除 LuCI LED 配置页面：leds.js、led-trigger/ 与菜单项 admin/system/leds（$system_dir）。"
+}
+
+
 update_nginx_ubus_module() {
     local makefile_path="$BUILD_DIR/feeds/packages/net/nginx/Makefile"
     local source_date="2024-03-02"
