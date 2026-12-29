@@ -49,6 +49,15 @@ install_default_settings() {
     local theme_target="$BUILD_DIR/package/base-files/files/etc/uci-defaults/997_default_theme.sh"
     install -Dm544 "$BASE_PATH/patches/997_default_theme.sh" "$theme_target"
     sed -i "s#@THEME_MEDIAURLBASE@#/luci-static/${THEME_SET}#g" "$theme_target"
+
+    # 2026-12-30：放宽 uhttpd 的 CGI/Lua 脚本超时（默认 60 秒）到 600 秒。
+    # luci-app-package-manager 的「更新列表」通过 /cgi-bin/cgi-exec 执行
+    # package-manager-call update（即 opkg update），5 个软件源串行下载在本机实测
+    # 约 2 分钟，超过 60 秒会被 uhttpd 以 HTTP 200 + 空响应体截断，前端 res.json()
+    # 抛 "SyntaxError: Unexpected end of JSON input"（SSH 下不受影响）。
+    # 全局设备注入，所有使用 uhttpd 的固件均适用。
+    install -Dm544 "$BASE_PATH/patches/998_uhttpd_script_timeout.sh" \
+        "$BUILD_DIR/package/base-files/files/etc/uci-defaults/998_uhttpd_script_timeout.sh"
 }
 
 
